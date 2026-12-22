@@ -699,7 +699,7 @@ const result = () => missing().length ? null : calcPay(A);
 // НАДПИСИ И ПОЛЯ
 // =========================================================================
 const ru = n => String(n).replace('.', ',');
-const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '"' }[c]));
 const nbsp = s => String(s).replace(/(\d) (?=[\d₸%]|ч(?![а-яё])|сағ(?![а-яё]))/g, '$1 ');
 const plural = (n, a, b, c) => { const m = Math.abs(n) % 100, k = m % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
 const fmt = v => ((Number.isInteger(v) ? v.toLocaleString('ru-RU') : v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) + ' ₸').replace(/ /g, ' ');
@@ -940,7 +940,7 @@ const stText = r => stModel(r).map(([k, a, b]) => k === 'li' ? '– ' + a : k ==
 
 // Файл .docx без библиотек: один документ в zip-архиве без сжатия
 function docx(model) {
-  const x = s => String(s).replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
+  const x = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const run = (s, b) => `<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>${b ? '<w:b/>' : ''}<w:sz w:val="28"/><w:szCs w:val="28"/><w:lang w:val="${t('ru-RU', 'kk-KZ')}"/></w:rPr><w:t xml:space="preserve">${x(s)}</w:t></w:r>`;
   const para = (ppr, r) => `<w:p><w:pPr>${ppr}</w:pPr>${r}</w:p>`;
   const cell = (w, s, b, right, line) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${line ? '<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="999999"/></w:tcBorders>' : ''}</w:tcPr>${para(`<w:spacing w:before="60" w:after="60"/>${right ? '<w:jc w:val="right"/>' : ''}`, run(s, b))}</w:tc>`;
