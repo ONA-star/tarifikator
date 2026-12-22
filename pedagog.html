@@ -699,7 +699,7 @@ const result = () => missing().length ? null : calcPay(A);
 // НАДПИСИ И ПОЛЯ
 // =========================================================================
 const ru = n => String(n).replace('.', ',');
-const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '"' }[c]));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&amp;quot;' }[c]));
 const nbsp = s => String(s).replace(/(\d) (?=[\d₸%]|ч(?![а-яё])|сағ(?![а-яё]))/g, '$1 ');
 const plural = (n, a, b, c) => { const m = Math.abs(n) % 100, k = m % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
 const fmt = v => ((Number.isInteger(v) ? v.toLocaleString('ru-RU') : v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) + ' ₸').replace(/ /g, ' ');
