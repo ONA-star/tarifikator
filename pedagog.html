@@ -9,6 +9,9 @@
 <script>
 /* ===== НАСТРОЙКА: адрес веб-приложения Google Apps Script (тот же, что у tarifikator.html) ===== */
 var TRF_API_URL = "https://script.google.com/macros/s/AKfycbyRoEvYfzISuCI2Aeya95f5DTcDqzkmyhxb-DhC9orHAb3SDX0FGsg87sDXuTIcoCpY/exec";
+/* ===== НАСТРОЙКА: бот WhatsApp (папка bot). Пока оба поля пустые, оплата работает по-старому ===== */
+var TRF_BOT_URL = "https://tarifikator-bot.ona-star.workers.dev";  // адрес бота в Cloudflare, например "https://tarifikator-bot.имя.workers.dev"
+var TRF_BOT_WA = "77079836649";   // номер WhatsApp бота, только цифры, например "77079836649"
 </script>
 <title>Тарификатор педагога — школы, детсады, колледжи</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%231f4fd1'/%3E%3Cpath d='M11 11.5h18M11 17.5h18M20 17.5V30' fill='none' stroke='%23fff' stroke-width='3.6'/%3E%3C/svg%3E" />
@@ -180,9 +183,20 @@ svg { flex: none; }
 /* Пока доступ закрыт, текст страницы не выделяется (поля работают как обычно) */
 .locked body { -webkit-user-select: none; user-select: none; } .locked input { -webkit-user-select: text; user-select: text; }
 
+/* Оплата через бота WhatsApp: QR-код и кнопка видны всегда, на любом устройстве */
+.qrb .qr svg { display: block; width: 100%; height: auto; } .qr-wait { aspect-ratio: 1; display: grid; place-items: center; color: var(--mut); font-size: .92rem; }
+.btn.wa { margin-top: .7rem; gap: .5rem; } .reqno { font-size: 1.05em; letter-spacing: .04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.botst { display: flex; gap: .8rem; align-items: flex-start; flex-wrap: wrap; margin-top: 1.6rem; padding: .85rem 1.1rem; border-radius: var(--r); background: var(--tint); }
+.botst p { flex: 1 1 16rem; margin: 0; } .botst.review { background: #fff4cc; } .botst.rejected { background: #fdecea; }
+.ttl + .botst { margin: 0 0 1rem; }
+.botst .dot { flex: none; width: .65rem; height: .65rem; border-radius: 50%; background: var(--pri); margin-top: .5rem; animation: botdot 1.6s ease-in-out infinite; }
+.botst.review .dot { background: #8a6d00; } .botst.rejected .dot { background: var(--bad); animation: none; }
+@keyframes botdot { 50% { opacity: .25; } }
+#havecode .code { margin: .8rem 0 .4rem; max-width: 26rem; } #havecode .code > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .help { margin-top: .9rem; }
+
 /* Телефон: вместо QR-кода кнопка, ведь его нечем сканировать */
 .how p + p, .how p + .btn { margin-top: .5rem; } .onp { display: none; }
-@media (max-width: 680px) { .onq, .qrb .qr { display: none; } p.onp { display: block; } .btn.onp { display: flex; } }
+@media (max-width: 680px) { .onq, .qrb .qr { display: none; } p.onp { display: block; } .btn.onp { display: flex; } .botq .qr { display: block; } }
 
 @media print { .hd, .side, .faq, .ft, .btns, .ttl p, .lead, .card .g3, #toast { display: none !important; } body { background: #fff; } .card { padding: 0; } .grid { display: block; } }
 </style>
@@ -228,8 +242,12 @@ function trfNormCode(v) {
   return out;
 }
 function trfApiUrl() { var u = window.TRF_API_URL || ''; return /^https?:\/\//.test(u) ? u : ''; }
-function trfJsonp(params, cb) {
-  var url = trfApiUrl(); if (!url) { cb(null); return; }
+function trfBotUrl() { var u = window.TRF_BOT_URL || ''; return /^https?:\/\//.test(u) ? u.replace(/\/+$/, '') : ''; }
+function trfBotWa() { return String(window.TRF_BOT_WA || '').replace(/\D/g, ''); }
+// url не указан — запрос к прежнему серверу кодов (Google Apps Script)
+function trfJsonp(params, cb, url) {
+  if (url === undefined) url = trfApiUrl();
+  if (!url) { cb(null); return; }
   var name = '_t' + new Date().getTime() + Math.floor(Math.random() * 1e6);
   var sc = document.createElement('script'), fin = false;
   var timer = setTimeout(function () { end(null); }, 15000);
@@ -255,7 +273,8 @@ function trfReasonMsg(res) {
     expired: ['Срок действия кода истёк — продлите доступ за 1 990 ₸.', 'Код мерзімі өтті — қолжетімділікті 1 990 ₸-ге ұзартыңыз.'],
     exhausted: ['Расчёты по этому коду закончились.', 'Осы код бойынша есептеулер аяқталды.'],
     device: ['Не удалось определить устройство. Обновите страницу.', 'Құрылғыны анықтау мүмкін болмады. Бетті жаңартыңыз.'],
-    empty: ['Введите код доступа.', 'Қолжетімділік кодын енгізіңіз.']
+    empty: ['Введите код доступа.', 'Қолжетімділік кодын енгізіңіз.'],
+    busy: ['Слишком много попыток подряд. Подождите час и попробуйте снова.', 'Қатарынан тым көп әрекет жасалды. Бір сағат күтіп, қайта байқаңыз.']
   };
   if (M[r]) return trfT(M[r][0], M[r][1]);
   return trfT('Код не подошёл.', 'Код сәйкес келмеді.');
@@ -268,27 +287,105 @@ const Pro = {
     try { const e = JSON.parse(trfStore('trf_a2') || 'null'); return e && e.c && e.d === trfDevice() ? e : null; } catch (x) { return null; }
   },
   grant(res) { this.state = 'ok'; this.until = res && typeof res.until === 'string' ? res.until : ''; },
-  // Проверка введённого кода: done({ok}) — подошёл, done({net}) — нет связи, done({res}) — отказ сервера
+  // Код от бота: s: 'w' — проверять у бота, а не у прежнего сервера кодов
+  keep(code, res, bot) { trfStore('trf_a2', JSON.stringify(bot ? { c: code, d: trfDevice(), s: 'w' } : { c: code, d: trfDevice() })); trfStore('trf_w', null); this.grant(res); },
+  // Проверка введённого кода: done({ok}) — подошёл, done({net}) — нет связи, done({res}) — отказ сервера.
+  // Сначала спрашиваем бота (его коды), если он такого кода не знает — прежний сервер кодов.
   verify(code, done) {
     const dev = trfDevice();
-    trfJsonp({ code: code, device: dev, action: 'check' }, res => {
-      if (!res) { done({ net: true }); return; }
-      if (res.ok) { trfStore('trf_a2', JSON.stringify({ c: code, d: dev })); this.grant(res); done({ ok: true }); return; }
-      done({ res: res });
-    });
+    const old = botRes => {
+      if (!trfApiUrl()) { done(botRes ? { res: botRes } : { net: true }); return; }
+      trfJsonp({ code: code, device: dev, action: 'check' }, res => {
+        if (!res) { done({ net: true }); return; }
+        if (res.ok) { this.keep(code, res, false); done({ ok: true }); return; }
+        done({ res: res });
+      });
+    };
+    if (!trfBotUrl()) { old(null); return; }
+    trfJsonp({ code: code, device: dev }, res => {
+      if (res && res.ok) { this.keep(code, res, true); done({ ok: true }); return; }
+      if (res && res.reason !== 'notfound' && res.reason !== 'server') { done({ res: res }); return; }
+      old(res && res.reason === 'notfound' ? res : null);
+    }, trfBotUrl() + '/api/check');
   },
   // При открытии страницы сохранённый код проверяется заново
   restore(changed) {
     const sv = this.saved(); if (!sv) return;
+    if (sv.s === 'w' && !trfBotUrl()) return;
     this.state = 'checking'; changed();
-    trfJsonp({ code: sv.c, device: sv.d, action: 'check' }, res => {
+    trfJsonp(sv.s === 'w' ? { code: sv.c, device: sv.d } : { code: sv.c, device: sv.d, action: 'check' }, res => {
       if (this.on()) return;
-      if (!res) { this.state = 'offline'; changed(); return; }
+      if (!res || res.reason === 'server' || res.reason === 'busy') { this.state = 'offline'; changed(); return; } // сбой сервера — не повод забыть код
       if (res.ok) { this.grant(res); changed(); return; }
       if (res.reason !== 'exhausted') trfStore('trf_a2', null);
       this.state = 'locked'; changed(res);
-    });
+    }, sv.s === 'w' ? trfBotUrl() + '/api/check' : undefined);
   }
+};
+
+// Заявка для бота WhatsApp. Страница получает номер заявки, учитель пишет его боту и пересылает чек.
+// Пока заявка ждёт, страница спрашивает бота о ней каждые несколько секунд и открывается сама.
+// trf_w: { key — секрет заявки, num — номер для бота, d — устройство, t — когда создана }
+const Bot = {
+  req: null, err: false, busy: false, timer: 0, since: 0, onPaid: null,
+  on() { return !!(trfBotUrl() && trfBotWa()); },
+  saved() {
+    try { const r = JSON.parse(trfStore('trf_w') || 'null'); return r && r.key && r.d === trfDevice() && Date.now() - r.t < 3 * 864e5 ? r : null; } catch (x) { return null; }
+  },
+  // Вызывается на шаге оплаты и при открытии страницы, если заявка уже была
+  start() {
+    if (!this.on() || Pro.on() || this.busy || this.err) return;
+    if (this.req) { if (!this.timer) this.poll(); return; }
+    const sv = this.saved();
+    if (sv) { // заявка уже была: показываем её сразу, start() мог быть вызван изнутри render()
+      this.req = { key: sv.key, num: sv.num, state: 'wait' }; this.since = Date.now(); this.poll(true);
+      setTimeout(() => this.changed(), 0); return;
+    }
+    this.busy = true;
+    trfJsonp({ device: trfDevice(), lang: TRF_LANG }, res => {
+      this.busy = false;
+      if (!res || !res.ok) { this.err = true; this.changed(); return; }
+      this.take(res);
+    }, trfBotUrl() + '/api/new');
+  },
+  take(res) {
+    this.err = false; this.since = Date.now();
+    this.req = { key: res.key, num: res.num, state: res.state };
+    trfStore('trf_w', JSON.stringify({ key: res.key, num: res.num, d: trfDevice(), t: Date.now() }));
+    if (res.state === 'paid' && res.code) { this.paid(res); return; }
+    this.changed(); this.poll();
+  },
+  // Язык ответов бота меняется вместе с языком страницы
+  relang() { if (this.req && this.on()) trfJsonp({ device: trfDevice(), lang: TRF_LANG }, () => {}, trfBotUrl() + '/api/new'); },
+  retry() { this.err = false; this.changed(); this.start(); },
+  poll(now) {
+    clearTimeout(this.timer); this.timer = 0;
+    if (Pro.on() || !this.req) return;
+    const age = Date.now() - this.since;
+    this.timer = setTimeout(() => this.ask(), now ? 0 : document.hidden ? 15000 : age < 15 * 6e4 ? 3000 : age < 60 * 6e4 ? 10000 : 30000);
+  },
+  ask() {
+    this.timer = 0;
+    if (Pro.on() || !this.req) return;
+    const req = this.req;
+    trfJsonp({ key: req.key, device: trfDevice() }, res => {
+      if (req !== this.req) return;
+      if (res && res.ok) {
+        if (res.state === 'paid' && res.code) { this.paid(res); return; }
+        if (res.state !== req.state) { req.state = res.state; this.changed(); }
+      } else if (res && res.reason === 'notfound') { // заявка устарела: нужна новая
+        trfStore('trf_w', null); this.req = null; this.start(); return;
+      }
+      this.poll();
+    }, trfBotUrl() + '/api/status');
+  },
+  paid(res) {
+    clearTimeout(this.timer); this.timer = 0;
+    trfStore('trf_w', null); this.req = null;
+    Pro.keep(trfNormCode(res.code), res, true);
+    if (this.onPaid) this.onPaid();
+  },
+  changed() { if (typeof render === 'function' && Pro.state !== 'ok') render(); }
 };
 
 // =========================================================================
@@ -578,7 +675,7 @@ const blank = () => { const a = Object.assign({}, BLANK); setMonth(a, L.month[1]
 // Ответы хранятся только в этом браузере (см. Политику, п. 3.1). Имена и организация из заявления не сохраняются.
 const FORM_KEY = 'trf_form', PRIVATE = ['stSchool', 'stDirector', 'stTeacher'];
 let A = blank();
-const UI = { big: false, err: false, code: '', codeErr: '', busy: false };
+const UI = { big: false, err: false, code: '', codeErr: '', busy: false, codeOpen: false };
 function load() {
   let s = null; try { s = JSON.parse(trfStore(FORM_KEY) || 'null'); } catch (e) {}
   if (!s || !s.A) return;
@@ -602,7 +699,7 @@ const result = () => missing().length ? null : calcPay(A);
 // НАДПИСИ И ПОЛЯ
 // =========================================================================
 const ru = n => String(n).replace('.', ',');
-const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
 const nbsp = s => String(s).replace(/(\d) (?=[\d₸%]|ч(?![а-яё])|сағ(?![а-яё]))/g, '$1 ');
 const plural = (n, a, b, c) => { const m = Math.abs(n) % 100, k = m % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
 const fmt = v => ((Number.isInteger(v) ? v.toLocaleString('ru-RU') : v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) + ' ₸').replace(/ /g, ' ');
@@ -690,7 +787,8 @@ const STEPS = [['form', 'Заполнение данных', 'Деректерд
 const steps = cur => {
   const at = STEPS.findIndex(s => s[0] === cur), full = !missing().length;
   const done = [cur !== 'form' && full, Pro.on(), false], can = [true, full && !Pro.on(), full && Pro.on()];
-  return `<ol class="steps">${STEPS.map((s, i) => `<li class="${i === at ? 'now' : done[i] ? 'done' : ''}"${i === at ? ' aria-current="step"' : ''}><i aria-hidden="true">${done[i] && i !== at ? ico(IC.ok, 18) : ''}</i>${can[i] && i !== at ? link(t(s[1], s[2]), `data-go="${s[0]}"`) : `<span>${t(s[1], s[2])}</span>`}</li>`).join('')}</ol>`;
+  const name = s => s[0] === 'pay' && Bot.on() ? t('Оплата и доступ', 'Төлем және қолжетімділік') : t(s[1], s[2]);
+  return `<ol class="steps">${STEPS.map((s, i) => `<li class="${i === at ? 'now' : done[i] ? 'done' : ''}"${i === at ? ' aria-current="step"' : ''}><i aria-hidden="true">${done[i] && i !== at ? ico(IC.ok, 18) : ''}</i>${can[i] && i !== at ? link(name(s), `data-go="${s[0]}"`) : `<span>${name(s)}</span>`}</li>`).join('')}</ol>`;
 };
 const totals = r => `<dl class="tot"><div class="net"><dt>${t('К выплате на руки', 'Қолға берілетіні')}</dt><dd>${M('net', r.net)}</dd></div><div><dt>${t('Начислено', 'Есептелді')}</dt><dd>${M('gross', r.gross)}</dd></div><div><dt>${t('Удержано', 'Ұсталды')}</dt><dd>${M('ded', r.ded + r.debt, 1)}</dd></div></dl>`;
 
@@ -726,9 +824,40 @@ const viewForm = () => `<div class="ttl"><h1>${t('Расчёт зарплаты 
 
 const codeBox = () => `<div class="code${UI.codeErr ? ' err' : ''}"><label for="code">${t('Код доступа', 'Қолжетімділік коды')}</label><div><input type="text" class="txt" id="code" value="${esc(UI.code)}" placeholder="TRF-AB12-CD34" maxlength="24" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="code-msg"${UI.codeErr ? ' aria-invalid="true"' : ''}><button type="button" class="btn" data-act="unlock"${UI.busy ? ' disabled' : ''}>${UI.busy ? t('Проверяем…', 'Тексерілуде…') : t('Активировать', 'Іске қосу')}</button></div><p class="h bad" id="code-msg" role="alert">${UI.codeErr}</p></div>`;
 const waLink = () => PAY_LINKS.wa + '?text=' + encodeURIComponent(t('Здравствуйте! Оплатил(а) Тарификатор 1\u00a0990\u00a0₸, отправляю чек.', 'Сәлеметсіз бе! Тарификаторға 1\u00a0990\u00a0₸ төледім, чекті жіберіп отырмын.'));
+// Оплата через бота WhatsApp: QR-код и кнопка ведут в чат с готовым сообщением «Заявка 482 913»
+const grpNum = (num, sp) => String(num).replace(/^(\d{3})(\d{3})$/, '$1' + sp + '$2');
+const botLink = num => `https://wa.me/${trfBotWa()}?text=${encodeURIComponent(t('Заявка ', 'Өтінім ') + grpNum(num, ' '))}`;
+const WA_ICON = '<path d="M4.5 19.5 5.6 16A8 8 0 1 1 8.6 18.6z"/><path d="M9.2 9.1c.2 2.6 2.4 4.9 5.2 5.4l1.1-1.4-1.6-.9-.8.7c-1-.5-1.8-1.3-2.3-2.3l.7-.8-.9-1.6z"/>';
+function botStatus(q) {
+  if (!q) return `<div class="botst" role="status"><span class="dot" aria-hidden="true"></span><p>${t('Готовим заявку…', 'Өтінім дайындалуда…')}</p></div>`;
+  const S = {
+    wait: ['', t('Ждём чек. Расчёт откроется на этой странице сам, когда оплата будет подтверждена.', 'Чекті күтеміз. Төлем расталғанда есеп осы бетте өзі ашылады.')],
+    review: [' review', t('Чек получен, оплату подтверждает продавец, обычно в течение нескольких часов днём. Ответ придёт в WhatsApp. Страницу можно закрыть: после подтверждения расчёт откроется здесь при следующем входе.', 'Чек алынды, төлемді сатушы растайды, әдетте күндіз бірнеше сағат ішінде. Жауап WhatsApp-қа келеді. Бетті жабуға болады: расталғаннан кейін есеп келесі кіргенде осы жерде ашылады.')],
+    rejected: [' rejected', t('Чек не подошёл, бот написал в WhatsApp почему. Можно прислать другой чек.', 'Чек жарамады, бот себебін WhatsApp-қа жазды. Басқа чек жіберуге болады.')]
+  }[q.state] || ['', ''];
+  return `<div class="botst${S[0]}" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><p>${S[1]}</p></div>`;
+}
+function viewPayBot(r, a, s) {
+  const q = Bot.req, link = q ? botLink(q.num) : '';
+  const codeOpen = UI.codeOpen || !!UI.code || !!UI.codeErr;
+  return `<div class="ttl"><h1>${t('Оплата и доступ', 'Төлем және қолжетімділік')}</h1><p>${t('Один платёж открывает все расчёты на год.', 'Бір төлем барлық есептеулерді бір жылға ашады.')}${r ? ' ' + t('Ваши данные сохранены, после оплаты сразу появится результат.', 'Деректеріңіз сақталды, төлемнен кейін нәтиже бірден шығады.') : ''}</p></div>
+  <section class="card payc"><div class="qrb botq"><div class="qr">${q ? qrSvg(link, t('QR-код: чат с ботом в WhatsApp', 'QR-код: WhatsApp-тағы ботпен чат')) : `<div class="qr-wait">${t('Готовим QR-код…', 'QR-код дайындалуда…')}</div>`}</div><b>1\u00a0990\u00a0₸</b><span>${t('за год доступа', 'бір жылдық қолжетімділік')}</span></div>
+    <div><ol class="how"><li><h3>${t('Напишите боту в WhatsApp', 'WhatsApp-та ботқа жазыңыз')}</h3><p>${t('Наведите камеру телефона на QR-код или нажмите кнопку. В WhatsApp уже будет сообщение с номером заявки, нажмите «Отправить».', 'Телефон камерасын QR-кодқа бағыттаңыз немесе батырманы басыңыз. WhatsApp-та өтінім нөмірі жазылған хабарлама дайын тұрады, «Жіберу» батырмасын басыңыз.')}</p>
+      ${q ? `<a class="btn wa" href="${link}" target="_blank" rel="noopener">${ico(WA_ICON, 20)}${t('Открыть WhatsApp', 'WhatsApp-ты ашу')}</a><p class="h">${t('Номер заявки:', 'Өтінім нөмірі:')} <b class="reqno">${esc(grpNum(q.num, '\u00a0'))}</b></p>` : ''}</li>
+      <li><h3>${t('Оплатите 1\u00a0990\u00a0₸ в Kaspi', 'Kaspi арқылы 1\u00a0990\u00a0₸ төлеңіз')}</h3><p>${t('Бот пришлёт ссылку на оплату. Сумму 1\u00a0990\u00a0₸ впишите сами.', 'Бот төлем сілтемесін жібереді. 1\u00a0990\u00a0₸ сомасын өзіңіз жазыңыз.')}</p><p class="h">${TRF_TEXTS[TRF_LANG].ui.accept}</p></li>
+      <li><h3>${t('Перешлите чек боту', 'Чекті ботқа жіберіңіз')}</h3><p>${t('В Kaspi откройте чек, нажмите «Поделиться» и выберите чат с ботом в WhatsApp.', 'Kaspi-де чекті ашып, «Бөлісу» батырмасын басыңыз да, WhatsApp-тағы ботпен чатты таңдаңыз.')}</p></li></ol>
+    ${botStatus(q)}</div></section>
+  <section class="card"><details class="adv" id="havecode"${codeOpen ? ' open' : ''}><summary>${t('У меня уже есть код доступа', 'Менде қолжетімділік коды бар')}</summary>${codeBox()}<p class="h">${t('Код работает на первом устройстве, где его ввели. Доступ действует год.', 'Код алғаш енгізілген құрылғыда ғана жұмыс істейді. Қолжетімділік бір жылға беріледі.')}</p></details>
+    <p class="h help">${t(`Если что-то не получается, напишите на WhatsApp ${ext('+7 707 405 98 55', PAY_LINKS.wa)}.`, `Бірдеңе шықпаса, WhatsApp ${ext('+7 707 405 98 55', PAY_LINKS.wa)} нөміріне жазыңыз.`)}</p></section>
+  ${getCard(r, a, s)}`;
+}
+const getCard = (r, a, s) => `<section class="card"><h2>${t('Что откроется после оплаты', 'Төлемнен кейін не ашылады')}</h2><ul class="get"><li>${ico(IC.doc)}<span><b>${t(`Расчётный лист за ${monthOf()}`, `${cap(monthOf())} үшін есеп парағы`)}</b>${r ? t(`${a} ${plural(a, 'начисление', 'начисления', 'начислений')} и ${s} ${plural(s, 'удержание', 'удержания', 'удержаний')} с точными суммами`, `Нақты сомалары бар ${a} есептеу және ${s} ұсталым`) : t('Все начисления и удержания с точными суммами', 'Барлық есептеулер мен ұсталымдар нақты сомаларымен')}</span></li><li>${ico(IC.doc)}<span><b>${t('Заявление на перерасчёт', 'Қайта есептеуге өтініш')}</b>${t('Документ Word с вашими начислениями, можно сразу распечатать', 'Есептелген сомаларыңыз бар Word құжаты, бірден басып шығаруға болады')}</span></li><li>${ico(IC.doc)}<span><b>${t('Отпускные и пособие на оздоровление', 'Демалыс ақысы және сауықтыруға жәрдемақы')}</b>${t('Суммы и даты отпуска', 'Демалыс сомалары мен күндері')}</span></li></ul></section>`;
+
 function viewPay() {
   const r = result(), a = r && r.lines.filter(l => l.type === 'add').length, s = r && r.lines.length - a;
+  if (Bot.on() && !Bot.err) return viewPayBot(r, a, s);
   return `<div class="ttl"><h1>${t('Оплата и код доступа', 'Төлем және қолжетімділік коды')}</h1><p>${t('Один платёж открывает все расчёты на год.', 'Бір төлем барлық есептеулерді бір жылға ашады.')}${r ? ' ' + t('Ваши данные сохранены, после ввода кода сразу появится результат.', 'Деректеріңіз сақталды, код енгізілгеннен кейін нәтиже бірден шығады.') : ''}</p></div>
+  ${Bot.on() ? `<div class="botst rejected" role="status"><p>${t('Бот WhatsApp сейчас недоступен, поэтому оплата по-старому: чек отправляется продавцу, код приходит в ответ.', 'WhatsApp боты қазір қолжетімсіз, сондықтан төлем бұрынғыша: чек сатушыға жіберіледі, код жауап ретінде келеді.')}</p>${btn(t('Попробовать бота снова', 'Ботты қайта байқау'), 'data-act="botretry"', 'alt sm')}</div>` : ''}
   <section class="card payc"><div class="qrb"><div class="qr">${qr()}</div><b>1\u00a0990\u00a0₸</b><span>${t('за год доступа', 'бір жылдық қолжетімділік')}</span></div>
     <ol class="how"><li><h3>${t('Оплатите 1\u00a0990\u00a0₸ в Kaspi', 'Kaspi арқылы 1\u00a0990\u00a0₸ төлеңіз')}</h3><p class="onq">${t('Наведите камеру телефона на QR-код. Откроется Kaspi, впишите сумму 1\u00a0990\u00a0₸ и оплатите.', 'Телефон камерасын QR-кодқа бағыттаңыз. Kaspi ашылады, 1\u00a0990\u00a0₸ сомасын жазып, төлеңіз.')}</p><p class="onq">${t(`Без телефона можно ${ext('оплатить на сайте Kaspi', PAY_LINKS.kaspi)}.`, `Телефонсыз ${ext('Kaspi сайтында төлеуге', PAY_LINKS.kaspi)} болады.`)}</p><p class="onp">${t('В Kaspi впишите сумму 1\u00a0990\u00a0₸.', 'Kaspi-де 1\u00a0990\u00a0₸ сомасын жазыңыз.')}</p>${ext(t('Оплатить в Kaspi', 'Kaspi арқылы төлеу'), PAY_LINKS.kaspi, 'btn onp')}<p class="h">${TRF_TEXTS[TRF_LANG].ui.accept}</p></li>
     <li><h3>${t('Отправьте чек в WhatsApp', 'Чекті WhatsApp-қа жіберіңіз')}</h3><p>${t(`На номер ${ext('+7 707 405 98 55', waLink())}. В ответ придёт код доступа.`, `${ext('+7 707 405 98 55', waLink())} нөміріне. Жауап ретінде қолжетімділік коды келеді.`)}</p></li>
@@ -811,7 +940,7 @@ const stText = r => stModel(r).map(([k, a, b]) => k === 'li' ? '– ' + a : k ==
 
 // Файл .docx без библиотек: один документ в zip-архиве без сжатия
 function docx(model) {
-  const x = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const x = s => String(s).replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
   const run = (s, b) => `<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>${b ? '<w:b/>' : ''}<w:sz w:val="28"/><w:szCs w:val="28"/><w:lang w:val="${t('ru-RU', 'kk-KZ')}"/></w:rPr><w:t xml:space="preserve">${x(s)}</w:t></w:r>`;
   const para = (ppr, r) => `<w:p><w:pPr>${ppr}</w:pPr>${r}</w:p>`;
   const cell = (w, s, b, right, line) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${line ? '<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="999999"/></w:tcBorders>' : ''}</w:tcPr>${para(`<w:spacing w:before="60" w:after="60"/>${right ? '<w:jc w:val="right"/>' : ''}`, run(s, b))}</w:tc>`;
@@ -852,6 +981,107 @@ function zip(files) {
 
 // QR-код ссылки PAY_LINKS.kaspi. Если ссылка на оплату изменится, этот рисунок нужно заменить.
 const qr = () => `<svg viewBox="-1 -1 33 33" shape-rendering="crispEdges" role="img" aria-label="${t('QR-код для оплаты в Kaspi', 'Kaspi арқылы төлеуге арналған QR-код')}"><path fill="#fff" d="M-1-1h33v33h-33z"/><path d="M1 1h7v1h-7zM10 1h2v1h-2zM13 1h1v1h-1zM15 1h1v1h-1zM19 1h2v1h-2zM23 1h7v1h-7zM1 2h1v1h-1zM7 2h1v1h-1zM9 2h1v1h-1zM11 2h4v1h-4zM18 2h1v1h-1zM20 2h1v1h-1zM23 2h1v1h-1zM29 2h1v1h-1zM1 3h1v1h-1zM3 3h3v1h-3zM7 3h1v1h-1zM10 3h1v1h-1zM16 3h1v1h-1zM21 3h1v1h-1zM23 3h1v1h-1zM25 3h3v1h-3zM29 3h1v1h-1zM1 4h1v1h-1zM3 4h3v1h-3zM7 4h1v1h-1zM11 4h1v1h-1zM13 4h2v1h-2zM17 4h1v1h-1zM19 4h3v1h-3zM23 4h1v1h-1zM25 4h3v1h-3zM29 4h1v1h-1zM1 5h1v1h-1zM3 5h3v1h-3zM7 5h1v1h-1zM9 5h2v1h-2zM14 5h1v1h-1zM17 5h2v1h-2zM20 5h1v1h-1zM23 5h1v1h-1zM25 5h3v1h-3zM29 5h1v1h-1zM1 6h1v1h-1zM7 6h1v1h-1zM11 6h3v1h-3zM15 6h4v1h-4zM20 6h2v1h-2zM23 6h1v1h-1zM29 6h1v1h-1zM1 7h7v1h-7zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM15 7h1v1h-1zM17 7h1v1h-1zM19 7h1v1h-1zM21 7h1v1h-1zM23 7h7v1h-7zM10 8h2v1h-2zM16 8h1v1h-1zM18 8h2v1h-2zM21 8h1v1h-1zM1 9h1v1h-1zM3 9h1v1h-1zM5 9h1v1h-1zM7 9h1v1h-1zM10 9h2v1h-2zM17 9h5v1h-5zM25 9h1v1h-1zM28 9h1v1h-1zM1 10h3v1h-3zM8 10h1v1h-1zM12 10h3v1h-3zM16 10h2v1h-2zM22 10h2v1h-2zM26 10h1v1h-1zM29 10h1v1h-1zM4 11h2v1h-2zM7 11h1v1h-1zM10 11h1v1h-1zM12 11h2v1h-2zM15 11h4v1h-4zM21 11h1v1h-1zM27 11h3v1h-3zM2 12h1v1h-1zM4 12h3v1h-3zM8 12h1v1h-1zM10 12h1v1h-1zM12 12h1v1h-1zM14 12h2v1h-2zM17 12h3v1h-3zM23 12h1v1h-1zM25 12h1v1h-1zM28 12h1v1h-1zM1 13h1v1h-1zM4 13h4v1h-4zM12 13h2v1h-2zM15 13h4v1h-4zM20 13h1v1h-1zM22 13h2v1h-2zM26 13h1v1h-1zM28 13h2v1h-2zM1 14h2v1h-2zM4 14h2v1h-2zM8 14h6v1h-6zM15 14h2v1h-2zM21 14h4v1h-4zM26 14h1v1h-1zM29 14h1v1h-1zM7 15h1v1h-1zM10 15h3v1h-3zM14 15h1v1h-1zM17 15h2v1h-2zM23 15h4v1h-4zM28 15h2v1h-2zM1 16h1v1h-1zM4 16h3v1h-3zM12 16h2v1h-2zM18 16h2v1h-2zM24 16h3v1h-3zM28 16h1v1h-1zM2 17h4v1h-4zM7 17h1v1h-1zM11 17h1v1h-1zM13 17h1v1h-1zM17 17h8v1h-8zM26 17h1v1h-1zM28 17h2v1h-2zM2 18h1v1h-1zM14 18h1v1h-1zM17 18h3v1h-3zM21 18h1v1h-1zM23 18h1v1h-1zM26 18h2v1h-2zM29 18h1v1h-1zM1 19h1v1h-1zM5 19h1v1h-1zM7 19h2v1h-2zM11 19h2v1h-2zM15 19h1v1h-1zM17 19h1v1h-1zM19 19h1v1h-1zM21 19h1v1h-1zM23 19h3v1h-3zM28 19h2v1h-2zM2 20h1v1h-1zM4 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM10 20h1v1h-1zM14 20h3v1h-3zM18 20h1v1h-1zM21 20h1v1h-1zM23 20h2v1h-2zM26 20h1v1h-1zM28 20h1v1h-1zM1 21h1v1h-1zM4 21h5v1h-5zM13 21h1v1h-1zM15 21h1v1h-1zM18 21h1v1h-1zM20 21h6v1h-6zM9 22h1v1h-1zM12 22h2v1h-2zM15 22h1v1h-1zM17 22h1v1h-1zM20 22h2v1h-2zM25 22h1v1h-1zM27 22h3v1h-3zM1 23h7v1h-7zM10 23h2v1h-2zM13 23h2v1h-2zM18 23h4v1h-4zM23 23h1v1h-1zM25 23h2v1h-2zM28 23h2v1h-2zM1 24h1v1h-1zM7 24h1v1h-1zM13 24h1v1h-1zM16 24h3v1h-3zM20 24h2v1h-2zM25 24h2v1h-2zM1 25h1v1h-1zM3 25h3v1h-3zM7 25h1v1h-1zM9 25h2v1h-2zM12 25h1v1h-1zM17 25h2v1h-2zM21 25h5v1h-5zM29 25h1v1h-1zM1 26h1v1h-1zM3 26h3v1h-3zM7 26h1v1h-1zM10 26h1v1h-1zM13 26h2v1h-2zM17 26h3v1h-3zM24 26h2v1h-2zM27 26h3v1h-3zM1 27h1v1h-1zM3 27h3v1h-3zM7 27h1v1h-1zM9 27h3v1h-3zM14 27h2v1h-2zM17 27h1v1h-1zM22 27h1v1h-1zM24 27h3v1h-3zM29 27h1v1h-1zM1 28h1v1h-1zM7 28h1v1h-1zM11 28h2v1h-2zM16 28h3v1h-3zM20 28h3v1h-3zM24 28h1v1h-1zM28 28h1v1h-1zM1 29h7v1h-7zM9 29h1v1h-1zM11 29h3v1h-3zM15 29h1v1h-1zM18 29h4v1h-4zM23 29h1v1h-1zM25 29h2v1h-2zM28 29h2v1h-2z"/></svg>`;
+// QR-код для любой ссылки (уровень коррекции M, версии 1–10, режим «байты»).
+// Нужен для ссылки на чат с ботом: в ней номер заявки, поэтому готовый рисунок не подходит.
+function qrMatrix(text) {
+  const data = Array.from(new TextEncoder().encode(text));
+  const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BLK = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  const raw = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+  const cap = v => Math.floor(raw(v) / 8) - ECC[v] * BLK[v];
+  let ver = 1;
+  const lenBits = v => v < 10 ? 8 : 16; // длина данных: 8 бит до версии 9, дальше 16
+  while (ver <= 10 && 4 + lenBits(ver) + data.length * 8 > cap(ver) * 8) ver++;
+  if (ver > 10) return null;
+  // Данные: режим, длина, байты, конец и заполнение
+  const bits = [], put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
+  put(4, 4); put(data.length, lenBits(ver)); data.forEach(b => put(b, 8));
+  const total = cap(ver) * 8;
+  put(0, Math.min(4, total - bits.length)); put(0, (8 - bits.length % 8) % 8);
+  for (let p = 0xEC; bits.length < total; p ^= 0xEC ^ 0x11) put(p, 8);
+  const words = [];
+  for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((a, b) => a * 2 + b, 0));
+  // Коррекция ошибок (Рид — Соломон) и перемешивание блоков
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
+  const deg = ECC[ver], div = new Array(deg).fill(0);
+  div[deg - 1] = 1;
+  for (let i = 0, root = 1; i < deg; i++, root = mul(root, 2)) for (let j = 0; j < deg; j++) { div[j] = mul(div[j], root); if (j + 1 < deg) div[j] ^= div[j + 1]; }
+  const rem = d => { const r = new Array(deg).fill(0); for (const b of d) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); } return r; };
+  const nb = BLK[ver], rw = Math.floor(raw(ver) / 8), nShort = nb - rw % nb, shortLen = Math.floor(rw / nb), blocks = [];
+  for (let i = 0, k = 0; i < nb; i++) { const d = words.slice(k, k + shortLen - deg + (i < nShort ? 0 : 1)); k += d.length; const e = rem(d); if (i < nShort) d.push(0); blocks.push(d.concat(e)); }
+  const cw = [];
+  for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== shortLen - deg || j >= nShort) cw.push(b[i]); });
+  // Служебные узоры
+  const n = ver * 4 + 17, M = [], F = [];
+  for (let y = 0; y < n; y++) { M.push(new Array(n).fill(false)); F.push(new Array(n).fill(false)); }
+  const fn = (x, y, d) => { M[y][x] = d; F[y][x] = true; };
+  for (let i = 0; i < n; i++) { fn(6, i, i % 2 === 0); fn(i, 6, i % 2 === 0); }
+  const finder = (cx, cy) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy)); if (x >= 0 && x < n && y >= 0 && y < n) fn(x, y, d !== 2 && d !== 4); } };
+  finder(3, 3); finder(n - 4, 3); finder(3, n - 4);
+  if (ver > 1) {
+    const k = Math.floor(ver / 7) + 2, step = Math.ceil((ver * 4 + 4) / (k * 2 - 2)) * 2, pos = [6];
+    for (let p = n - 7; pos.length < k; p -= step) pos.splice(1, 0, p);
+    pos.forEach((a, i) => pos.forEach((b, j) => {
+      if ((i === 0 && j === 0) || (i === 0 && j === k - 1) || (i === k - 1 && j === 0)) return;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) fn(a + dx, b + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }));
+  }
+  const format = mask => {
+    let r = mask; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    const b = ((mask << 10) | r) ^ 0x5412, bit = i => ((b >>> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) fn(8, i, bit(i));
+    fn(8, 7, bit(6)); fn(8, 8, bit(7)); fn(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) fn(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) fn(n - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) fn(8, n - 15 + i, bit(i));
+    fn(8, n - 8, true);
+  };
+  format(0);
+  if (ver >= 7) {
+    let r = ver; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+    const b = (ver << 12) | r;
+    for (let i = 0; i < 18; i++) { const d = ((b >>> i) & 1) === 1, a = n - 11 + i % 3, c = Math.floor(i / 3); fn(a, c, d); fn(c, a, d); }
+  }
+  // Данные змейкой снизу вверх по два столбца
+  let bi = 0;
+  for (let right = n - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let v = 0; v < n; v++) for (let j = 0; j < 2; j++) {
+      const x = right - j, y = ((right + 1) & 2) === 0 ? n - 1 - v : v;
+      if (!F[y][x] && bi < cw.length * 8) { M[y][x] = ((cw[bi >>> 3] >>> (7 - (bi & 7))) & 1) === 1; bi++; }
+    }
+  }
+  // Маска, с которой код читается лучше всего
+  const masks = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, x => x % 3 === 0, (x, y) => (x + y) % 3 === 0, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0, (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+  const apply = m => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!F[y][x] && masks[m](x, y)) M[y][x] = !M[y][x]; };
+  const penalty = () => {
+    let s = 0, dark = 0;
+    const PAT = [[1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1]];
+    const line = get => {
+      for (let i = 0, run = 0, prev = null; i < n; i++) { const c = get(i); if (c === prev) { run++; if (run === 5) s += 3; else if (run > 5) s++; } else { run = 1; prev = c; } }
+      for (let i = 0; i + 11 <= n; i++) for (const p of PAT) if (p.every((v, k) => (get(i + k) ? 1 : 0) === v)) s += 40;
+    };
+    for (let y = 0; y < n; y++) line(i => M[y][i]);
+    for (let x = 0; x < n; x++) line(i => M[i][x]);
+    for (let y = 0; y < n - 1; y++) for (let x = 0; x < n - 1; x++) { const c = M[y][x]; if (c === M[y][x + 1] && c === M[y + 1][x] && c === M[y + 1][x + 1]) s += 3; }
+    M.forEach(r => r.forEach(c => { if (c) dark++; }));
+    return s + Math.max(0, Math.ceil(Math.abs(dark * 20 - n * n * 10) / (n * n)) - 1) * 10;
+  };
+  let best = 0, low = Infinity;
+  for (let m = 0; m < 8; m++) { apply(m); format(m); const p = penalty(); if (p < low) { low = p; best = m; } apply(m); }
+  apply(best); format(best);
+  return M;
+}
+const qrCache = {};
+function qrSvg(text, label) {
+  if (!qrCache[text]) {
+    const M = qrMatrix(text); if (!M) return '';
+    let d = '';
+    M.forEach((row, y) => { for (let x = 0; x < row.length;) { if (!row[x]) { x++; continue; } let w = 1; while (row[x + w]) w++; d += `M${x} ${y}h${w}v1h-${w}z`; x += w; } });
+    qrCache[text] = { n: M.length, d };
+  }
+  const q = qrCache[text];
+  return `<svg viewBox="-1 -1 ${q.n + 2} ${q.n + 2}" shape-rendering="crispEdges" role="img" aria-label="${label}"><path fill="#fff" d="M-1-1h${q.n + 2}v${q.n + 2}h-${q.n + 2}z"/><path d="${q.d}"/></svg>`;
+}
 
 // =========================================================================
 // СТРАНИЦА: шаги, события, сохранение файлов
@@ -904,6 +1134,7 @@ function render() {
   const page = document.createElement('div');
   page.innerHTML = `${header()}<main class="in"><div class="grid"><div class="col" id="v-${cur}">${{ form: viewForm, pay: viewPay, result: viewResult }[cur]()}</div>${side(cur)}</div>${faq()}</main>${footer()}`;
   patch(root, page);
+  if (cur === 'pay' && !Pro.on()) Bot.start();
   if (fid && document.activeElement !== f) { const n = document.getElementById(fid); if (n) n.focus({ preventScroll: true }); }
   // Изменившиеся суммы коротко подсвечиваются
   const now = {};
@@ -949,7 +1180,7 @@ function setLang(lang) {
   TRF_LANG = lang === 'kk' || lang === 'kz' ? 'kk' : 'ru';
   trfStore('trf_lang', TRF_LANG); html.lang = TRF_LANG; UI.codeErr = '';
   document.title = t('Тарификатор педагога — школы, детсады, колледжи', 'Педагог тарификаторы — мектеп, балабақша, колледж');
-  seen = {}; render();
+  seen = {}; render(); Bot.relang();
 }
 
 // Печать в отдельной рамке, чтобы на бумагу попал только документ
@@ -978,26 +1209,32 @@ function copyText(text) {
 }
 
 const firstBad = () => { UI.err = true; render(); const n = root.querySelector('.g6 [aria-invalid="true"]'); if (n) to(n.id, true); };
+// Доступ открыт (кодом или ботом): ведём к результату, если данные заполнены
+function opened(move) {
+  const full = !missing().length;
+  if (move) { try { history.replaceState(null, '', full ? '#/result' : '#/form'); } catch (e) { location.hash = full ? '#/result' : '#/form'; } }
+  render();
+  toast(full ? t('Доступ открыт. Все суммы и заявление доступны.', 'Қолжетімділік ашылды. Барлық сомалар мен өтініш қолжетімді.') : t('Доступ открыт. Заполните данные, и появится расчёт.', 'Қолжетімділік ашылды. Деректерді толтырсаңыз, есеп шығады.'));
+}
+Bot.onPaid = () => opened(asked() === 'pay'); // ждали на шаге оплаты: адрес меняется на результат
 const codeFail = text => { UI.busy = false; UI.codeErr = text; render(); to('code', true); };
 const ACT = {
   big: () => { UI.big = !UI.big; render(); },
   submit: () => missing().length ? firstBad() : go(Pro.on() ? 'result' : 'pay'),
-  code: () => { go('pay'); setTimeout(() => to('code', true), 60); },
+  code: () => { UI.codeOpen = true; go('pay'); setTimeout(() => to('code', true), 60); },
+  botretry: () => Bot.retry(),
   unlock: () => {
     if (UI.busy) return;
     const code = trfNormCode(UI.code);
     if (code.length < 6) return codeFail(t('Введите код полностью, например TRF-AB12-CD34', 'Кодты толық енгізіңіз, мысалы TRF-AB12-CD34'));
-    if (!trfApiUrl()) return codeFail(t('Сервер кодов не подключён.', 'Кодтар сервері қосылмаған.'));
+    if (!trfApiUrl() && !trfBotUrl()) return codeFail(t('Сервер кодов не подключён.', 'Кодтар сервері қосылмаған.'));
     if (navigator.onLine === false) return codeFail(t('Нужен интернет. Подключитесь к сети и попробуйте ещё раз.', 'Интернет қажет. Желіге қосылып, қайталап көріңіз.'));
     UI.busy = true; UI.codeErr = ''; render();
     Pro.verify(code, res => {
       if (res.net) return codeFail(t('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.', 'Сервермен байланыс жоқ. Интернетті тексеріп, қайталап көріңіз.'));
       if (!res.ok) return codeFail(trfReasonMsg(res.res));
       UI.busy = false; UI.code = '';
-      const full = !missing().length;
-      try { history.replaceState(null, '', full ? '#/result' : '#/form'); } catch (e) { location.hash = full ? '#/result' : '#/form'; }
-      render();
-      toast(full ? t('Доступ открыт. Все суммы и заявление доступны.', 'Қолжетімділік ашылды. Барлық сомалар мен өтініш қолжетімді.') : t('Доступ открыт. Заполните данные, и появится расчёт.', 'Қолжетімділік ашылды. Деректерді толтырсаңыз, есеп шығады.'));
+      opened(true);
     });
   },
   recheck: () => Pro.restore(restored),
@@ -1038,6 +1275,7 @@ window.addEventListener('DOMContentLoaded', () => {
   trfDevice(); load();
   setLang(m ? m[1].toLowerCase() : trfStore('trf_lang'));
   Pro.restore(restored);
+  if (Bot.saved()) Bot.start(); // заявка уже была: ждём ответа бота даже не на шаге оплаты
 });
 </script>
 
@@ -1080,7 +1318,8 @@ var TRF_SELLER={
  phone:"+7 707 405 98 55",
  wa:"https://wa.me/77074059855",
  price:"1 990 ₸",
- date:"12.12.2026"           /* дата редакции оферты и политики */
+ date:"12.12.2026",          /* дата редакции оферты и политики, пока бот выключен */
+ dateBot:"21.12.2026"         /* дата редакции, когда включён бот WhatsApp */
 };
 /* ===== /реквизиты ===== */
 
@@ -1090,7 +1329,8 @@ ru:{
  oferta:{t:"Публичная оферта",s:"о предоставлении доступа к онлайн-сервису «Тарификатор педагога»",secs:[
   ["1. Общие положения",[
    "1.1. Настоящий документ является публичной офертой в соответствии со ст. 395 Гражданского кодекса Республики Казахстан (далее — ГК РК): предложением {IP}, ИИН/БИН {IIN} (далее — Продавец) любому лицу (далее — Покупатель) заключить договор на условиях, изложенных ниже.",
-   "1.2. Акцептом оферты (ст. 396 ГК РК) является оплата Покупателем {PRICE} по ссылке Kaspi Pay, размещённой на сайте. С момента оплаты договор считается заключённым на условиях настоящей оферты.",
+   "[old]1.2. Акцептом оферты (ст. 396 ГК РК) является оплата Покупателем {PRICE} по ссылке Kaspi Pay, размещённой на сайте. С момента оплаты договор считается заключённым на условиях настоящей оферты.",
+   "[bot]1.2. Акцептом оферты (ст. 396 ГК РК) является оплата Покупателем {PRICE} по ссылке Kaspi Pay, размещённой на сайте или присланной в WhatsApp. С момента оплаты договор считается заключённым на условиях настоящей оферты.",
    "1.3. До оплаты Покупатель обязан ознакомиться с настоящей офертой и <a href=\"#privacy\" data-lgl-open=\"privacy\">Политикой конфиденциальности</a>. Оплата означает, что Покупатель с ними согласен.",
    "1.4. Сервис является частным сервисом и не является официальным государственным сервисом."]],
   ["2. Предмет договора",[
@@ -1098,11 +1338,16 @@ ru:{
    "2.2. Доступ предоставляется по личному коду доступа. Договор не передаёт Покупателю исключительных прав на программное обеспечение Сервиса: Покупатель получает право использовать Сервис только для собственных нужд, каждый Покупатель считает только свою зарплату."]],
   ["3. Стоимость и порядок оплаты",[
    "3.1. Стоимость доступа — {PRICE} (одна тысяча девятьсот девяносто тенге) за 365 дней и одно устройство.",
-   "3.2. Оплата производится через Kaspi Pay по ссылке на сайте; в Kaspi вводится сумма 1 990 ₸. Платёж обрабатывает Kaspi, Продавец не видит и не хранит данные банковской карты.",
-   "3.3. После оплаты Покупатель отправляет подтверждение оплаты (чек) в WhatsApp {WA}. Продавец направляет в этот же чат ссылку на Сервис и личный код доступа.",
-   "3.4. Документ, подтверждающий оплату, выдаётся Покупателю в соответствии с законодательством Республики Казахстан."]],
+   "[old]3.2. Оплата производится через Kaspi Pay по ссылке на сайте; в Kaspi вводится сумма 1 990 ₸. Платёж обрабатывает Kaspi, Продавец не видит и не хранит данные банковской карты.",
+   "[old]3.3. После оплаты Покупатель отправляет подтверждение оплаты (чек) в WhatsApp {WA}. Продавец направляет в этот же чат ссылку на Сервис и личный код доступа.",
+   "[old]3.4. Документ, подтверждающий оплату, выдаётся Покупателю в соответствии с законодательством Республики Казахстан.",
+   "[bot]3.2. Оплата производится через Kaspi Pay по ссылке на сайте или в WhatsApp; в Kaspi вводится сумма 1 990 ₸. Платёж обрабатывает Kaspi, Продавец не видит и не хранит данные банковской карты.",
+   "[bot]3.3. После оплаты Покупатель отправляет электронный чек Kaspi в WhatsApp: боту Сервиса (номер и QR-код указаны на сайте) или Продавцу на номер {WA}. Бот автоматически проверяет чек (сумму, получателя, дату, номер чека и сам файл), после чего оплату, как правило, подтверждает Продавец. После подтверждения доступ открывается на устройстве, где оформлена заявка, а личный код доступа направляется в WhatsApp на номер, с которого прислан чек.",
+   "[bot]3.4. Документ, подтверждающий оплату, выдаётся Покупателю в соответствии с законодательством Республики Казахстан.",
+   "[bot]3.5. Пока оплата не подтверждена, Продавец вправе не принять чек и не предоставлять доступ: если чек изменён или создан не Kaspi, относится к другой оплате или другому получателю либо уже был использован. Продавец может запросить дополнительное подтверждение оплаты. Если деньги поступили, а чек не принят, Покупатель пишет в WhatsApp {WA}: Продавец сверяет платёж с данными Kaspi и предоставляет доступ или возвращает оплату."]],
   ["4. Порядок предоставления и использования доступа",[
-   "4.1. При первом входе код привязывается к устройству Покупателя (активация). Срок доступа — 365 календарных дней с момента активации; дата окончания показывается в Сервисе. Пока код не активирован, срок не идёт.",
+   "[old]4.1. При первом входе код привязывается к устройству Покупателя (активация). Срок доступа — 365 календарных дней с момента активации; дата окончания показывается в Сервисе. Пока код не активирован, срок не идёт.",
+   "[bot]4.1. Код привязывается к устройству Покупателя при первом вводе, а при оплате через бота WhatsApp — к устройству, на котором оформлена заявка (активация). Срок доступа — 365 календарных дней с момента активации; дата окончания показывается в Сервисе. Пока код не активирован, срок не идёт.",
    "4.2. Один код — одно устройство. Передавать код третьим лицам, публиковать его и перепродавать запрещено. При нарушении Продавец вправе заблокировать код без возврата оплаты.",
    "4.3. Если нужно сменить устройство, Покупатель пишет в WhatsApp; Продавец может привязать код к новому устройству.",
    "4.4. По окончании срока доступ прекращается. Чтобы продолжить пользоваться Сервисом, доступ нужно оплатить снова.",
@@ -1111,7 +1356,8 @@ ru:{
    "5.1. Сервис носит справочно-расчётный характер. Расчёт выполняется по нормам, заложенным на декабрь 2026 года (ПП РК № 1193, Правила № 191, БДО 17 697 ₸ и др.), на основании данных, которые Покупатель вводит сам.",
    "5.2. Результат расчёта не является официальным документом, расчётным листком или тарификацией и не обязывает работодателя. Окончательный размер оплаты определяет работодатель (бухгалтерия) в соответствии с действующими нормативными правовыми актами Республики Казахстан, трудовым и коллективным договором.",
    "5.3. Продавец не несёт ответственности за решения, принятые Покупателем на основании расчётов, и за расхождения с начислениями работодателя, вызванные неверно введёнными данными, индивидуальными условиями оплаты труда или изменением нормативных актов после даты, на которую заложены нормы.",
-   "5.4. Продавец прилагает разумные усилия для актуальности норм, но не гарантирует бесперебойную работу Сервиса (она зависит от интернета, Google и хостинга страниц) и не отвечает за перебои, возникшие по вине третьих лиц.",
+   "[old]5.4. Продавец прилагает разумные усилия для актуальности норм, но не гарантирует бесперебойную работу Сервиса (она зависит от интернета, Google и хостинга страниц) и не отвечает за перебои, возникшие по вине третьих лиц.",
+   "[bot]5.4. Продавец прилагает разумные усилия для актуальности норм, но не гарантирует бесперебойную работу Сервиса (она зависит от интернета, хостинга страниц и сервисов Google, Cloudflare и WhatsApp) и не отвечает за перебои, возникшие по вине третьих лиц.",
    "5.5. Настоящий раздел не исключает ответственность Продавца, которую нельзя исключить в силу закона, в том числе по Закону Республики Казахстан «О защите прав потребителей»."]],
   ["6. Возврат оплаты",[
    "6.1. Если Покупатель — физическое лицо, приобретающее доступ для личных нужд, на отношения сторон распространяется Закон Республики Казахстан «О защите прав потребителей».",
@@ -1132,29 +1378,41 @@ ru:{
  privacy:{t:"Политика конфиденциальности",s:"об обработке персональных данных",secs:[
   ["1. Общие положения",[
    "1.1. Эта политика объясняет, как {IP}, ИИН/БИН {IIN} (далее — Оператор), обрабатывает данные при использовании сервиса «Тарификатор педагога» (далее — Сервис). Она составлена в соответствии с Законом Республики Казахстан от 21 мая 2013 года № 94-V «О персональных данных и их защите».",
-   "1.2. Пользуясь Сервисом, вводя код доступа или обращаясь в WhatsApp для покупки, вы соглашаетесь на обработку данных, описанных ниже."]],
+   "[old]1.2. Пользуясь Сервисом, вводя код доступа или обращаясь в WhatsApp для покупки, вы соглашаетесь на обработку данных, описанных ниже.",
+   "[bot]1.2. Пользуясь Сервисом, вводя код доступа или обращаясь в WhatsApp для покупки (к боту Сервиса или к Оператору), вы соглашаетесь на обработку данных, описанных ниже, в том числе на их хранение на серверах за пределами Республики Казахстан (раздел 5)."]],
   ["2. Какие данные обрабатываются",[
-   ["<b>Код доступа и ID устройства.</b> ID устройства — случайный номер, который создаётся в вашем браузере и не раскрывает вашу личность напрямую; он хранится в памяти браузера (localStorage). Для проверки кода на сервер отправляются только код, ID устройства и тип запроса (проверка или расчёт).",
-    "<b>Служебные записи в таблице:</b> статус кода, дата активации, дата последней проверки, счётчик выполненных расчётов, срок действия доступа.",
+   ["[old]<b>Код доступа и ID устройства.</b> ID устройства — случайный номер, который создаётся в вашем браузере и не раскрывает вашу личность напрямую; он хранится в памяти браузера (localStorage). Для проверки кода на сервер отправляются только код, ID устройства и тип запроса (проверка или расчёт).",
+    "[old]<b>Служебные записи в таблице:</b> статус кода, дата активации, дата последней проверки, счётчик выполненных расчётов, срок действия доступа.",
+   "[bot]<b>Код доступа и ID устройства.</b> ID устройства — случайный номер, который создаётся в вашем браузере и не раскрывает вашу личность напрямую; он хранится в памяти браузера (localStorage). Для проверки кода и оформления заявки на оплату на сервер отправляются только код, ID устройства, язык страницы и тип запроса.",
+    "[bot]<b>Служебные записи:</b> статус кода, дата активации, дата последней проверки, счётчик выполненных расчётов, срок действия доступа; при оплате через бота — номер заявки, её состояние и номер WhatsApp, за которым она закреплена.",
     "<b>Выбор языка</b> (localStorage, ключ trf_lang) — хранится только на вашем устройстве.",
-    "<b>Обращение в WhatsApp:</b> номер телефона, имя в профиле, содержание переписки, чек об оплате. Используются для выдачи кода, поддержки и возвратов. Для поддержки Оператор может внести в таблицу пометку о покупателе (например, имя или номер).",
+    "[old]<b>Обращение в WhatsApp:</b> номер телефона, имя в профиле, содержание переписки, чек об оплате. Используются для выдачи кода, поддержки и возвратов. Для поддержки Оператор может внести в таблицу пометку о покупателе (например, имя или номер).",
+    "[bot]<b>Сообщения боту WhatsApp:</b> номер телефона, текст сообщений боту (например, номер заявки) и присланный чек: сам файл, прочитанный из него текст (сумма, дата и время, номер чека, продавец и имя плательщика в том виде, как оно указано в чеке), сведения о файле (в какой программе он создан, как оформлен) и итог проверки. Эти данные нужны, чтобы подтвердить оплату, выдать код и не принять один чек дважды.",
+    "[bot]<b>Обращение к Оператору в WhatsApp:</b> номер телефона, имя в профиле, содержание переписки, чек об оплате. Используются для выдачи кода, поддержки и возвратов. Для поддержки Оператор может внести в служебные записи пометку о покупателе (например, имя или номер).",
     "<b>Платёж.</b> Оплату принимает и обрабатывает Kaspi; Оператор не видит данные вашей карты и получает только подтверждение платежа (сумма, дата, плательщик в объёме, видимом в чеке или выписке).",
-    "<b>Технические данные.</b> Страницы Сервиса размещены на GitHub Pages, а проверка кода выполняется скриптом Google Apps Script; их операторы по своим правилам могут автоматически фиксировать IP-адрес и сведения о браузере. Оператор не управляет этими журналами и не использует их."]]],
+    "[old]<b>Технические данные.</b> Страницы Сервиса размещены на GitHub Pages, а проверка кода выполняется скриптом Google Apps Script; их операторы по своим правилам могут автоматически фиксировать IP-адрес и сведения о браузере. Оператор не управляет этими журналами и не использует их.",
+    "[bot]<b>Технические данные.</b> Страницы Сервиса размещены на GitHub Pages; бот и проверка кодов работают на Cloudflare Workers, прежняя проверка кодов — в Google Apps Script. Чтобы защититься от злоупотреблений, бот считает запросы с одного IP-адреса: сам адрес не сохраняется, а его необратимый отпечаток (хеш) хранится не дольше суток. Операторы этих площадок по своим правилам могут автоматически фиксировать IP-адрес и сведения о браузере. Оператор не управляет этими журналами и не использует их."]]],
   ["3. Какие данные не собираются",[
    "3.1. Данные, которые вы вводите в калькулятор (стаж, категория, должность, часы, доплаты, результат расчёта), не отправляются на сервер и не сохраняются Оператором. Они обрабатываются только в браузере на вашем устройстве; для удобства они сохраняются в памяти браузера (localStorage) этого же устройства и удаляются кнопкой «Очистить» или очисткой данных браузера.",
-   "3.2. Сервис не запрашивает ФИО, школу и предмет.",
+   "[old]3.2. Сервис не запрашивает ФИО, школу и предмет.",
+   "[bot]3.2. Сервис не запрашивает ФИО, школу и предмет. В чеке Kaspi, который вы присылаете, может быть указано имя плательщика (см. раздел 2).",
    "3.3. В Сервисе нет аналитики, рекламных cookie, пикселей и сторонних трекеров."]],
   ["4. Цели обработки",[
-   ["проверка кода и привязка его к устройству;","предоставление доступа и учёт срока его действия;","поддержка пользователей;","возвраты и рассмотрение претензий;","учёт платежей и исполнение требований законодательства Республики Казахстан."]]],
+   ["[old]проверка кода и привязка его к устройству;","[old]предоставление доступа и учёт срока его действия;","[old]поддержка пользователей;","[old]возвраты и рассмотрение претензий;","[old]учёт платежей и исполнение требований законодательства Республики Казахстан.",
+   "[bot]проверка кода и привязка его к устройству;","[bot]предоставление доступа и учёт срока его действия;","[bot]проверка чеков об оплате, защита от поддельных чеков и злоупотреблений;","[bot]поддержка пользователей;","[bot]возвраты и рассмотрение претензий;","[bot]учёт платежей и исполнение требований законодательства Республики Казахстан."]]],
   ["5. Хранение и сроки",[
-   "5.1. Служебная таблица хранится в Google Таблицах (Google Sheets, Apps Script) на серверах Google, которые могут находиться за пределами Республики Казахстан. Переписка хранится в WhatsApp.",
-   "5.2. Данные хранятся в течение срока действия доступа и далее — столько, сколько нужно для учёта платежей, возвратов и споров, если законодательство не требует иного. После этого они удаляются или обезличиваются."]],
+   "[old]5.1. Служебная таблица хранится в Google Таблицах (Google Sheets, Apps Script) на серверах Google, которые могут находиться за пределами Республики Казахстан. Переписка хранится в WhatsApp.",
+   "[old]5.2. Данные хранятся в течение срока действия доступа и далее — столько, сколько нужно для учёта платежей, возвратов и споров, если законодательство не требует иного. После этого они удаляются или обезличиваются.",
+   "[bot]5.1. Служебные записи хранятся в Google Таблицах (Google Sheets, Apps Script) и в базе данных Cloudflare D1, на серверах Google и Cloudflare, которые могут находиться за пределами Республики Казахстан. Переписка хранится в WhatsApp.",
+   "[bot]5.2. Файлы чеков и прочитанный из них текст хранятся не дольше 30 дней, заявки на оплату — не дольше 30 дней, записи о принятых чеках и переписке с ботом (номер телефона, сумма, дата, номер чека) — до 400 дней, записи о кодах доступа — до года после окончания доступа. Остальные данные хранятся в течение срока действия доступа и далее — столько, сколько нужно для учёта платежей, возвратов и споров, если законодательство не требует иного. После этого они удаляются или обезличиваются."]],
   ["6. Передача третьим лицам",[
    "6.1. Оператор не продаёт данные и не передаёт их для рекламы.",
-   "6.2. Данные обрабатываются сервисами-инфраструктурой по их собственным правилам: Google (таблица и серверный скрипт), GitHub (размещение страниц), Kaspi (платёж), WhatsApp (переписка).",
+   "[old]6.2. Данные обрабатываются сервисами-инфраструктурой по их собственным правилам: Google (таблица и серверный скрипт), GitHub (размещение страниц), Kaspi (платёж), WhatsApp (переписка).",
+   "[bot]6.2. Данные обрабатываются сервисами-инфраструктурой по их собственным правилам: Google (таблица и серверный скрипт), Cloudflare (бот и его база данных), GitHub (размещение страниц), Kaspi (платёж), WhatsApp / Meta (переписка и доставка сообщений бота).",
    "6.3. По требованию государственных органов данные могут быть предоставлены в случаях, предусмотренных законом."]],
   ["7. Защита данных",[
-   "7.1. Доступ к таблице есть только у Оператора. Код и ID устройства передаются на сервер по защищённому соединению (HTTPS), код привязывается к одному устройству."]],
+   "[old]7.1. Доступ к таблице есть только у Оператора. Код и ID устройства передаются на сервер по защищённому соединению (HTTPS), код привязывается к одному устройству.",
+   "[bot]7.1. Доступ к служебным записям и присланным чекам есть только у Оператора; страница проверки чеков защищена паролем. Данные передаются по защищённому соединению (HTTPS), код привязывается к одному устройству, а бот принимает только сообщения, подписанные WhatsApp."]],
   ["8. Ваши права",[
    "8.1. В соответствии с законодательством Республики Казахстан вы вправе: получать информацию о своих данных; требовать уточнения, блокирования или удаления данных; отозвать согласие на обработку (в этом случае предоставление доступа к Сервису может оказаться невозможным); обратиться в уполномоченный орган или суд.",
    "8.2. Обращение отправляйте в WhatsApp {WA}. Ответ будет дан в сроки, установленные законом."]],
@@ -1172,7 +1430,8 @@ kk:{
  oferta:{t:"Жария оферта",s:"«Педагог тарификаторы» онлайн-сервисіне қолжетімділік беру туралы",secs:[
   ["1. Жалпы ережелер",[
    "1.1. Осы құжат — Қазақстан Республикасы Азаматтық кодексінің (бұдан әрі — ҚР АК) 395-бабына сәйкес жария оферта, яғни {IP}, ЖСН/БСН {IIN} (бұдан әрі — Сатушы) кез келген тұлғаға (бұдан әрі — Сатып алушы) төменде көрсетілген талаптармен шарт жасасу туралы ұсынысы.",
-   "1.2. Офертаны акцептеу (ҚР АК 396-бабы) — Сатып алушының сайттағы Kaspi Pay сілтемесі арқылы {PRICE} төлеуі. Төлем жасалған сәттен бастап шарт осы оферта талаптарымен жасалған болып саналады.",
+   "[old]1.2. Офертаны акцептеу (ҚР АК 396-бабы) — Сатып алушының сайттағы Kaspi Pay сілтемесі арқылы {PRICE} төлеуі. Төлем жасалған сәттен бастап шарт осы оферта талаптарымен жасалған болып саналады.",
+   "[bot]1.2. Офертаны акцептеу (ҚР АК 396-бабы) — Сатып алушының сайтта орналастырылған немесе WhatsApp-қа жіберілген Kaspi Pay сілтемесі арқылы {PRICE} төлеуі. Төлем жасалған сәттен бастап шарт осы оферта талаптарымен жасалған болып саналады.",
    "1.3. Төлем жасамас бұрын Сатып алушы осы офертамен және <a href=\"#privacy\" data-lgl-open=\"privacy\">Құпиялылық саясатымен</a> танысуға міндетті. Төлем жасау — олармен келісуді білдіреді.",
    "1.4. Сервис — жеке сервис, ресми мемлекеттік сервис емес."]],
   ["2. Шарттың нысаны",[
@@ -1180,11 +1439,16 @@ kk:{
    "2.2. Қолжетімділік жеке қолжетімділік коды арқылы беріледі. Шарт Сатып алушыға Сервистің бағдарламалық жасақтамасына айрықша құқық бермейді: Сатып алушы Сервисті тек өз қажеттілігі үшін пайдалану құқығын алады, әр Сатып алушы тек өз жалақысын есептейді."]],
   ["3. Баға және төлем тәртібі",[
    "3.1. Қолжетімділік құны — 365 күнге және бір құрылғыға {PRICE} (бір мың тоғыз жүз тоқсан теңге).",
-   "3.2. Төлем сайттағы сілтеме бойынша Kaspi Pay арқылы жүргізіледі; Kaspi-де 1 990 ₸ сомасы енгізіледі. Төлемді Kaspi өңдейді, Сатушы банк картасының деректерін көрмейді және сақтамайды.",
-   "3.3. Төлемнен кейін Сатып алушы төлемді растайтын құжатты (чекті) WhatsApp {WA} нөміріне жібереді. Сатушы сол чатқа Сервиске сілтеме мен жеке қолжетімділік кодын жібереді.",
-   "3.4. Төлемді растайтын құжат Қазақстан Республикасының заңнамасына сәйкес беріледі."]],
+   "[old]3.2. Төлем сайттағы сілтеме бойынша Kaspi Pay арқылы жүргізіледі; Kaspi-де 1 990 ₸ сомасы енгізіледі. Төлемді Kaspi өңдейді, Сатушы банк картасының деректерін көрмейді және сақтамайды.",
+   "[old]3.3. Төлемнен кейін Сатып алушы төлемді растайтын құжатты (чекті) WhatsApp {WA} нөміріне жібереді. Сатушы сол чатқа Сервиске сілтеме мен жеке қолжетімділік кодын жібереді.",
+   "[old]3.4. Төлемді растайтын құжат Қазақстан Республикасының заңнамасына сәйкес беріледі.",
+   "[bot]3.2. Төлем сайттағы немесе WhatsApp-тағы сілтеме бойынша Kaspi Pay арқылы жүргізіледі; Kaspi-де 1 990 ₸ сомасы енгізіледі. Төлемді Kaspi өңдейді, Сатушы банк картасының деректерін көрмейді және сақтамайды.",
+   "[bot]3.3. Төлемнен кейін Сатып алушы Kaspi электрондық чегін WhatsApp арқылы жібереді: Сервис ботына (нөмірі мен QR-коды сайтта көрсетілген) немесе Сатушыға {WA} нөміріне. Бот чекті (соманы, алушыны, күнін, чек нөмірін және файлдың өзін) автоматты түрде тексереді, содан кейін төлемді, әдетте, Сатушы растайды. Расталғаннан кейін қолжетімділік өтінім берілген құрылғыда ашылады, ал жеке қолжетімділік коды чек жіберілген WhatsApp нөміріне жіберіледі.",
+   "[bot]3.4. Төлемді растайтын құжат Қазақстан Республикасының заңнамасына сәйкес беріледі.",
+   "[bot]3.5. Төлем расталмайынша Сатушы чекті қабылдамауға және қолжетімділік бермеуге құқылы: егер чек өзгертілсе немесе оны Kaspi жасамаса, басқа төлемге немесе басқа алушыға қатысты болса не бұрын пайдаланылған болса. Сатушы төлемнің қосымша растамасын сұрай алады. Ақша түскенімен чек қабылданбаса, Сатып алушы WhatsApp {WA} нөміріне жазады: Сатушы төлемді Kaspi деректерімен салыстырып, қолжетімділік береді немесе төлемді қайтарады."]],
   ["4. Қолжетімділікті беру және пайдалану тәртібі",[
-   "4.1. Алғаш кірген кезде код Сатып алушының құрылғысына байланады (іске қосылады). Қолжетімділік мерзімі — іске қосылған сәттен бастап 365 күнтізбелік күн; аяқталу күні Сервисте көрсетіледі. Код іске қосылмайынша мерзім басталмайды.",
+   "[old]4.1. Алғаш кірген кезде код Сатып алушының құрылғысына байланады (іске қосылады). Қолжетімділік мерзімі — іске қосылған сәттен бастап 365 күнтізбелік күн; аяқталу күні Сервисте көрсетіледі. Код іске қосылмайынша мерзім басталмайды.",
+   "[bot]4.1. Код Сатып алушының құрылғысына алғаш енгізілген кезде, ал WhatsApp боты арқылы төлегенде өтінім берілген құрылғыға байланады (іске қосылады). Қолжетімділік мерзімі — іске қосылған сәттен бастап 365 күнтізбелік күн; аяқталу күні Сервисте көрсетіледі. Код іске қосылмайынша мерзім басталмайды.",
    "4.2. Бір код — бір құрылғы. Кодты үшінші тұлғаларға беруге, жариялауға және қайта сатуға тыйым салынады. Бұзған жағдайда Сатушы кодты төленген ақшаны қайтармай бұғаттауға құқылы.",
    "4.3. Құрылғыны ауыстыру қажет болса, Сатып алушы WhatsApp арқылы жазады; Сатушы кодты жаңа құрылғыға байлай алады.",
    "4.4. Мерзім аяқталғанда қолжетімділік тоқтатылады. Сервисті пайдалануды жалғастыру үшін қолжетімділікке қайта төлеу керек.",
@@ -1193,7 +1457,8 @@ kk:{
    "5.1. Сервис анықтамалық-есептеу сипатында. Есеп 2026 жылғы желтоқсанға енгізілген нормалар (ҚР Үкіметінің № 1193 қаулысы, № 191 Қағидалар, БЛА 17 697 ₸ және т.б.) бойынша Сатып алушының өзі енгізген деректер негізінде орындалады.",
    "5.2. Есеп нәтижесі ресми құжат, жалақы парағы немесе тарификация болып табылмайды және жұмыс берушіге міндеттеме жүктемейді. Еңбекақының түпкілікті мөлшерін жұмыс беруші (бухгалтерия) Қазақстан Республикасының қолданыстағы нормативтік құқықтық актілеріне, еңбек және ұжымдық шартқа сәйкес айқындайды.",
    "5.3. Сатушы Сатып алушының есептеулер негізінде қабылдаған шешімдері үшін, сондай-ақ дұрыс енгізілмеген деректерден, еңбекақы төлеудің жеке шарттарынан немесе нормалар енгізілген күннен кейінгі нормативтік актілердің өзгеруінен туындаған жұмыс беруші есептеулерімен айырмашылықтар үшін жауап бермейді.",
-   "5.4. Сатушы нормалардың өзектілігі үшін ақылға қонымды күш салады, бірақ Сервистің үздіксіз жұмысына кепілдік бермейді (ол интернетке, Google-ге және беттерді орналастыруға байланысты) және үшінші тұлғалардың кінәсінен болған іркілістер үшін жауап бермейді.",
+   "[old]5.4. Сатушы нормалардың өзектілігі үшін ақылға қонымды күш салады, бірақ Сервистің үздіксіз жұмысына кепілдік бермейді (ол интернетке, Google-ге және беттерді орналастыруға байланысты) және үшінші тұлғалардың кінәсінен болған іркілістер үшін жауап бермейді.",
+   "[bot]5.4. Сатушы нормалардың өзектілігі үшін ақылға қонымды күш салады, бірақ Сервистің үздіксіз жұмысына кепілдік бермейді (ол интернетке, беттерді орналастыруға және Google, Cloudflare, WhatsApp сервистеріне байланысты) және үшінші тұлғалардың кінәсінен болған іркілістер үшін жауап бермейді.",
    "5.5. Осы бөлім заң бойынша болдырмауға болмайтын Сатушының жауапкершілігін, оның ішінде «Тұтынушылардың құқықтарын қорғау туралы» Қазақстан Республикасының Заңы бойынша жауапкершілікті жоймайды."]],
   ["6. Төленген ақшаны қайтару",[
    "6.1. Сатып алушы қолжетімділікті жеке қажеттілігі үшін сатып алатын жеке тұлға болса, тараптардың қатынастарына «Тұтынушылардың құқықтарын қорғау туралы» Қазақстан Республикасының Заңы қолданылады.",
@@ -1214,29 +1479,41 @@ kk:{
  privacy:{t:"Құпиялылық саясаты",s:"жеке деректерді өңдеу туралы",secs:[
   ["1. Жалпы ережелер",[
    "1.1. Бұл саясат {IP}, ЖСН/БСН {IIN} (бұдан әрі — Оператор) «Педагог тарификаторы» сервисін (бұдан әрі — Сервис) пайдаланған кезде деректерді қалай өңдейтінін түсіндіреді. Ол Қазақстан Республикасының 2013 жылғы 21 мамырдағы № 94-V «Дербес деректер және оларды қорғау туралы» Заңына сәйкес жасалған.",
-   "1.2. Сервисті пайдалану, қолжетімділік кодын енгізу немесе сатып алу үшін WhatsApp арқылы жазу — төменде сипатталған деректерді өңдеуге келісім беруді білдіреді."]],
+   "[old]1.2. Сервисті пайдалану, қолжетімділік кодын енгізу немесе сатып алу үшін WhatsApp арқылы жазу — төменде сипатталған деректерді өңдеуге келісім беруді білдіреді.",
+   "[bot]1.2. Сервисті пайдалану, қолжетімділік кодын енгізу немесе сатып алу үшін WhatsApp арқылы (Сервис ботына немесе Операторға) жазу — төменде сипатталған деректерді өңдеуге, оның ішінде оларды Қазақстан Республикасының аумағынан тыс серверлерде сақтауға (5-бөлім) келісім беруді білдіреді."]],
   ["2. Қандай деректер өңделеді",[
-   ["<b>Қолжетімділік коды және құрылғы идентификаторы.</b> Құрылғы идентификаторы — браузеріңізде кездейсоқ жасалатын нөмір, ол сіздің жеке басыңызды тікелей көрсетпейді; ол браузер жадында (localStorage) сақталады. Кодты тексеру үшін серверге тек код, құрылғы идентификаторы және сұрау түрі (тексеру немесе есептеу) жіберіледі.",
-    "<b>Кестедегі қызметтік жазбалар:</b> код күйі, іске қосу күні, соңғы тексеру күні, орындалған есептеулер есептегіші, қолжетімділік мерзімі.",
+   ["[old]<b>Қолжетімділік коды және құрылғы идентификаторы.</b> Құрылғы идентификаторы — браузеріңізде кездейсоқ жасалатын нөмір, ол сіздің жеке басыңызды тікелей көрсетпейді; ол браузер жадында (localStorage) сақталады. Кодты тексеру үшін серверге тек код, құрылғы идентификаторы және сұрау түрі (тексеру немесе есептеу) жіберіледі.",
+    "[old]<b>Кестедегі қызметтік жазбалар:</b> код күйі, іске қосу күні, соңғы тексеру күні, орындалған есептеулер есептегіші, қолжетімділік мерзімі.",
+   "[bot]<b>Қолжетімділік коды және құрылғы идентификаторы.</b> Құрылғы идентификаторы — браузеріңізде кездейсоқ жасалатын нөмір, ол сіздің жеке басыңызды тікелей көрсетпейді; ол браузер жадында (localStorage) сақталады. Кодты тексеру және төлемге өтінім беру үшін серверге тек код, құрылғы идентификаторы, бет тілі және сұрау түрі жіберіледі.",
+    "[bot]<b>Қызметтік жазбалар:</b> код күйі, іске қосу күні, соңғы тексеру күні, орындалған есептеулер есептегіші, қолжетімділік мерзімі; бот арқылы төлегенде — өтінім нөмірі, оның күйі және өтінім бекітілген WhatsApp нөмірі.",
     "<b>Тіл таңдауы</b> (localStorage, trf_lang кілті) — тек құрылғыңызда сақталады.",
-    "<b>WhatsApp-қа хабарласу:</b> телефон нөмірі, профильдегі аты, хат алмасу мазмұны, төлем чегі. Олар код беру, қолдау көрсету және ақшаны қайтару үшін пайдаланылады. Қолдау көрсету үшін Оператор кестеге сатып алушы туралы белгі (мысалы, аты немесе нөмірі) енгізуі мүмкін.",
+    "[old]<b>WhatsApp-қа хабарласу:</b> телефон нөмірі, профильдегі аты, хат алмасу мазмұны, төлем чегі. Олар код беру, қолдау көрсету және ақшаны қайтару үшін пайдаланылады. Қолдау көрсету үшін Оператор кестеге сатып алушы туралы белгі (мысалы, аты немесе нөмірі) енгізуі мүмкін.",
+    "[bot]<b>WhatsApp ботына жазылған хабарламалар:</b> телефон нөмірі, ботқа жазылған хабарламалар мәтіні (мысалы, өтінім нөмірі) және жіберілген чек: файлдың өзі, одан оқылған мәтін (сома, күні мен уақыты, чек нөмірі, сатушы және чекте көрсетілген түрдегі төлеушінің аты), файл туралы мәліметтер (ол қай бағдарламада жасалғаны, қалай безендірілгені) және тексеру нәтижесі. Бұл деректер төлемді растау, код беру және бір чекті екі рет қабылдамау үшін қажет.",
+    "[bot]<b>WhatsApp арқылы Операторға хабарласу:</b> телефон нөмірі, профильдегі аты, хат алмасу мазмұны, төлем чегі. Олар код беру, қолдау көрсету және ақшаны қайтару үшін пайдаланылады. Қолдау көрсету үшін Оператор қызметтік жазбаларға сатып алушы туралы белгі (мысалы, аты немесе нөмірі) енгізуі мүмкін.",
     "<b>Төлем.</b> Төлемді Kaspi қабылдап, өңдейді; Оператор картаңыздың деректерін көрмейді және төлемнің растамасын ғана алады (сома, күні, чекте немесе үзіндіде көрінетін көлемдегі төлеуші).",
-    "<b>Техникалық деректер.</b> Сервис беттері GitHub Pages-те орналасқан, ал кодты тексеруді Google Apps Script скрипті орындайды; олардың операторлары өз ережелері бойынша IP-мекенжайды және браузер туралы мәліметтерді автоматты түрде тіркеуі мүмкін. Оператор бұл журналдарды басқармайды және пайдаланбайды."]]],
+    "[old]<b>Техникалық деректер.</b> Сервис беттері GitHub Pages-те орналасқан, ал кодты тексеруді Google Apps Script скрипті орындайды; олардың операторлары өз ережелері бойынша IP-мекенжайды және браузер туралы мәліметтерді автоматты түрде тіркеуі мүмкін. Оператор бұл журналдарды басқармайды және пайдаланбайды.",
+    "[bot]<b>Техникалық деректер.</b> Сервис беттері GitHub Pages-те орналасқан; бот пен кодты тексеру Cloudflare Workers-те, бұрынғы кодты тексеру Google Apps Script-те жұмыс істейді. Теріс пайдаланудан қорғану үшін бот бір IP-мекенжайдан келген сұраулар санын есептейді: мекенжайдың өзі сақталмайды, оның қайтымсыз ізі (хеш) бір тәуліктен аспайтын мерзімге сақталады. Бұл алаңдардың операторлары өз ережелері бойынша IP-мекенжайды және браузер туралы мәліметтерді автоматты түрде тіркеуі мүмкін. Оператор бұл журналдарды басқармайды және пайдаланбайды."]]],
   ["3. Қандай деректер жиналмайды",[
    "3.1. Калькуляторға енгізген деректеріңіз (стаж, санат, лауазым, сағаттар, қосымша ақылар, есеп нәтижесі) серверге жіберілмейді және Оператор оларды сақтамайды. Олар тек құрылғыңыздағы браузерде өңделеді; ыңғайлы болу үшін сол құрылғының браузер жадында (localStorage) сақталады және «Тазалау» түймесімен немесе браузер деректерін тазалау арқылы жойылады.",
-   "3.2. Сервис аты-жөніңізді, мектебіңізді және пәніңізді сұрамайды.",
+   "[old]3.2. Сервис аты-жөніңізді, мектебіңізді және пәніңізді сұрамайды.",
+   "[bot]3.2. Сервис аты-жөніңізді, мектебіңізді және пәніңізді сұрамайды. Сіз жіберетін Kaspi чегінде төлеушінің аты көрсетілуі мүмкін (2-бөлімді қараңыз).",
    "3.3. Сервисте аналитика, жарнамалық cookie-файлдар, пиксельдер және үшінші тарап трекерлері жоқ."]],
   ["4. Өңдеу мақсаттары",[
-   ["кодты тексеру және оны құрылғыға байлау;","қолжетімділік беру және оның мерзімін есепке алу;","пайдаланушыларға қолдау көрсету;","ақшаны қайтару және талап-арыздарды қарау;","төлемдерді есепке алу және Қазақстан Республикасы заңнамасының талаптарын орындау."]]],
+   ["[old]кодты тексеру және оны құрылғыға байлау;","[old]қолжетімділік беру және оның мерзімін есепке алу;","[old]пайдаланушыларға қолдау көрсету;","[old]ақшаны қайтару және талап-арыздарды қарау;","[old]төлемдерді есепке алу және Қазақстан Республикасы заңнамасының талаптарын орындау.",
+   "[bot]кодты тексеру және оны құрылғыға байлау;","[bot]қолжетімділік беру және оның мерзімін есепке алу;","[bot]төлем чектерін тексеру, жалған чектерден және теріс пайдаланудан қорғау;","[bot]пайдаланушыларға қолдау көрсету;","[bot]ақшаны қайтару және талап-арыздарды қарау;","[bot]төлемдерді есепке алу және Қазақстан Республикасы заңнамасының талаптарын орындау."]]],
   ["5. Сақтау және мерзімдері",[
-   "5.1. Қызметтік кесте Google Кестелерінде (Google Sheets, Apps Script) Google серверлерінде сақталады, олар Қазақстан Республикасының аумағынан тыс жерде орналасуы мүмкін. Хат алмасу WhatsApp-та сақталады.",
-   "5.2. Деректер қолжетімділік қолданылатын мерзім бойы және одан кейін — заңнамада өзгеше талап етілмесе, төлемдерді есепке алу, ақшаны қайтару және даулар үшін қажетті уақыт бойы сақталады. Содан кейін олар жойылады немесе иесіздендіріледі."]],
+   "[old]5.1. Қызметтік кесте Google Кестелерінде (Google Sheets, Apps Script) Google серверлерінде сақталады, олар Қазақстан Республикасының аумағынан тыс жерде орналасуы мүмкін. Хат алмасу WhatsApp-та сақталады.",
+   "[old]5.2. Деректер қолжетімділік қолданылатын мерзім бойы және одан кейін — заңнамада өзгеше талап етілмесе, төлемдерді есепке алу, ақшаны қайтару және даулар үшін қажетті уақыт бойы сақталады. Содан кейін олар жойылады немесе иесіздендіріледі.",
+   "[bot]5.1. Қызметтік жазбалар Google Кестелерінде (Google Sheets, Apps Script) және Cloudflare D1 дерекқорында, Google және Cloudflare серверлерінде сақталады, олар Қазақстан Республикасының аумағынан тыс жерде орналасуы мүмкін. Хат алмасу WhatsApp-та сақталады.",
+   "[bot]5.2. Чек файлдары және олардан оқылған мәтін 30 күннен аспайтын мерзімге, төлемге өтінімдер 30 күннен аспайтын мерзімге, қабылданған чектер мен ботпен хат алмасу туралы жазбалар (телефон нөмірі, сома, күні, чек нөмірі) 400 күнге дейін, қолжетімділік кодтары туралы жазбалар қолжетімділік аяқталғаннан кейін бір жылға дейін сақталады. Қалған деректер қолжетімділік қолданылатын мерзім бойы және одан кейін — заңнамада өзгеше талап етілмесе, төлемдерді есепке алу, ақшаны қайтару және даулар үшін қажетті уақыт бойы сақталады. Содан кейін олар жойылады немесе иесіздендіріледі."]],
   ["6. Үшінші тұлғаларға беру",[
    "6.1. Оператор деректерді сатпайды және жарнама үшін бермейді.",
-   "6.2. Деректерді инфрақұрылымдық сервистер өз ережелері бойынша өңдейді: Google (кесте және сервер скрипті), GitHub (беттерді орналастыру), Kaspi (төлем), WhatsApp (хат алмасу).",
+   "[old]6.2. Деректерді инфрақұрылымдық сервистер өз ережелері бойынша өңдейді: Google (кесте және сервер скрипті), GitHub (беттерді орналастыру), Kaspi (төлем), WhatsApp (хат алмасу).",
+   "[bot]6.2. Деректерді инфрақұрылымдық сервистер өз ережелері бойынша өңдейді: Google (кесте және сервер скрипті), Cloudflare (бот және оның дерекқоры), GitHub (беттерді орналастыру), Kaspi (төлем), WhatsApp / Meta (хат алмасу және бот хабарламаларын жеткізу).",
    "6.3. Заңда көзделген жағдайларда деректер мемлекеттік органдардың талабы бойынша берілуі мүмкін."]],
   ["7. Деректерді қорғау",[
-   "7.1. Кестеге тек Оператор қол жеткізе алады. Код пен құрылғы идентификаторы серверге қорғалған байланыс (HTTPS) арқылы жіберіледі, код бір құрылғыға байланады."]],
+   "[old]7.1. Кестеге тек Оператор қол жеткізе алады. Код пен құрылғы идентификаторы серверге қорғалған байланыс (HTTPS) арқылы жіберіледі, код бір құрылғыға байланады.",
+   "[bot]7.1. Қызметтік жазбалар мен жіберілген чектерге тек Оператор қол жеткізе алады; чектерді тексеру беті құпиясөзбен қорғалған. Деректер қорғалған байланыс (HTTPS) арқылы жіберіледі, код бір құрылғыға байланады, ал бот тек WhatsApp қол қойған хабарламаларды қабылдайды."]],
   ["8. Сіздің құқықтарыңыз",[
    "8.1. Қазақстан Республикасының заңнамасына сәйкес сіз: өз деректеріңіз туралы ақпарат алуға; деректерді нақтылауды, бұғаттауды немесе жоюды талап етуге; өңдеуге берілген келісімді қайтарып алуға (бұл жағдайда Сервиске қолжетімділік беру мүмкін болмауы ықтимал); уәкілетті органға немесе сотқа жүгінуге құқылысыз.",
    "8.2. Өтінішті WhatsApp {WA} нөміріне жіберіңіз. Жауап заңда белгіленген мерзімде беріледі."]],
@@ -1272,11 +1549,18 @@ function renderStatic(){
   else if(k==='mini')e.innerHTML='<div class="lgl-mini"><div>'+links(l)+'</div><div>'+sellerLine(l)+'</div><div><a href="'+S.wa+'" target="_blank" rel="noopener">'+nb(S.phone)+'</a> · © 2026</div></div>';
   else if(k==='accept')e.innerHTML=u.accept}
 }
-function body(name,l){var d=T[l][name],h='<p style="color:#566270;font-size:.88rem;margin-top:10px">'+T[l].ui.date+ph(S.date)+'</p>',i,j,sec,ps,p;
+/* Бот WhatsApp: абзацы с пометкой [bot] показываются, только когда бот включён (заданы TRF_BOT_URL и TRF_BOT_WA),
+   абзацы с пометкой [old] — только когда он выключен. Пока бот выключен, оферта и политика такие же, как на сайте сейчас. */
+function botOn(){return !!(window.TRF_BOT_URL&&/^https?:\/\//.test(window.TRF_BOT_URL)&&String(window.TRF_BOT_WA||'').replace(/\D/g,''))}
+function botPick(p){
+ if(p.indexOf('[bot]')===0)return botOn()?p.slice(5):null;
+ if(p.indexOf('[old]')===0)return botOn()?null:p.slice(5);
+ return p}
+function body(name,l){var d=T[l][name],h='<p style="color:#566270;font-size:.88rem;margin-top:10px">'+T[l].ui.date+ph(botOn()&&S.dateBot?S.dateBot:S.date)+'</p>',i,j,sec,ps,p;
  for(i=0;i<d.secs.length;i++){sec=d.secs[i];h+='<h3>'+sec[0]+'</h3>';ps=sec[1];
   for(j=0;j<ps.length;j++){p=ps[j];
-   if(typeof p==='string')h+='<p>'+sub_(p,l)+'</p>';
-   else{h+='<ul>';for(var q=0;q<p.length;q++)h+='<li>'+sub_(p[q],l)+'</li>';h+='</ul>'}}}
+   if(typeof p==='string'){p=botPick(p);if(p!==null)h+='<p>'+sub_(p,l)+'</p>';}
+   else{h+='<ul>';for(var q=0;q<p.length;q++){var pq=botPick(p[q]);if(pq!==null)h+='<li>'+sub_(pq,l)+'</li>';}h+='</ul>'}}}
  return h}
 function build(){
  ov=document.createElement('div');ov.className='lgl-ov';ov.hidden=true;
